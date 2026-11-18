@@ -126,13 +126,15 @@ class Swin(nn.Module):
             res_block=True,
         )
 
-        self.proj_head = projection_head(in_dim=1152, hidden_dim=2048, out_dim=2048)
+        self.spatial_dims = args.spatial_dims
+        self.proj_head = projection_head(in_dim=24 * args.feature_size, hidden_dim=2048, out_dim=2048)
 
     def forward_encs(self, encs):
         b = encs[0].size()[0]
         outs = []
         for enc in encs:
-            out = F.adaptive_avg_pool3d(enc, (1, 1, 1))
+            pool = F.adaptive_avg_pool2d if self.spatial_dims == 2 else F.adaptive_avg_pool3d
+            out = pool(enc, 1)
             outs.append(out.view(b, -1))
         outs = torch.cat(outs, dim=1)
         return outs
@@ -162,6 +164,8 @@ class VoCoHead(nn.Module):
         super(VoCoHead, self).__init__()
         self.student = Swin(args)
         self.teacher = Swin(args)
+        self.teacher.load_state_dict(self.student.state_dict())
+        self.teacher.requires_grad_(False)
 
     @torch.no_grad()
     def _EMA_update_encoder_teacher(self):
@@ -176,7 +180,8 @@ class VoCoHead(nn.Module):
         sw_size = total_size // batch_size
         pos, neg, total_b_loss = 0.0, 0.0, 0.0
 
-        img, crops = img.as_tensor(), crops.as_tensor()
+        img = img.as_tensor() if hasattr(img, 'as_tensor') else img
+        crops = crops.as_tensor() if hasattr(crops, 'as_tensor') else crops
         inputs = torch.cat([img, crops], dim=0)
 
         # here we do norm on all instances
@@ -191,16 +196,14 @@ class VoCoHead(nn.Module):
         for i in range(batch_size):
             label = labels[i]
 
-            x_stu, bases_stu = x_stu_all[i * sw_size:(i + 1) * sw_size], bases_stu_all[i * 16:(i + 1) * 16]
-            x_tea, bases_tea = x_tea_all[i * sw_size:(i + 1) * sw_size], bases_tea_all[i * 16:(i + 1) * 16]
+            n_bases = labels.size(-1)
+            x_stu, bases_stu = x_stu_all[i * sw_size:(i + 1) * sw_size], bases_stu_all[i * n_bases:(i + 1) * n_bases]
+            x_tea, bases_tea = x_tea_all[i * sw_size:(i + 1) * sw_size], bases_tea_all[i * n_bases:(i + 1) * n_bases]
 
             logits1 = online_assign(x_stu, bases_tea)
             logits2 = online_assign(x_tea, bases_stu)
 
             logits = (logits1 + logits2) * 0.5
-
-            if i == 0:
-                print('labels and logits:', label[0].data, logits[0].data)
 
             pos_loss, neg_loss = ce_loss(label, logits)
             pos += pos_loss
