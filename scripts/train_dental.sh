@@ -36,7 +36,7 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 DATA_ROOT="${DATA_ROOT:-$ROOT/.datasets/intraoral}"
 if [[ ! -d "$DATA_ROOT" && -d "$ROOT/.datasets/intraoral1" ]]; then DATA_ROOT="$ROOT/.datasets/intraoral1"; fi
-SPLIT_JSON="${SPLIT_JSON:-$DATA_ROOT/train_test_seed0_test0p2_no_odontify.json}"
+SPLIT_JSON="${SPLIT_JSON:-$DATA_ROOT/train_test_seed0_test0p2_own_aidc_metadent.json}"
 # 兼容其它 baseline 脚本的 GPUS="2 3 4" 写法
 if [ -z "${CUDA_VISIBLE_DEVICES:-}" ] && [ -n "${GPUS:-}" ]; then
   CUDA_VISIBLE_DEVICES="$(printf '%s' "$GPUS" | tr ' ' ',')"
@@ -50,8 +50,9 @@ if [ "${#DEVICES[@]}" -eq 0 ]; then
   exit 1
 fi
 
-# 与其它 baseline 对齐的训练时长与 batch
-EPOCHS="${EPOCHS:-50}"
+# 与其它 baseline 对齐的训练时长与 batch（新 split 约 1.6x 样本量，30 ep 等价旧 split 50 ep 步数）
+EPOCHS="${EPOCHS:-30}"
+WARMUP_EPOCHS="${WARMUP_EPOCHS:-3}"
 BATCH_SIZE="${BATCH_SIZE:-8}"
 CATEGORIES="${CATEGORIES:-full,tooth,sextant,group}"
 SAVE_EPOCHS="${SAVE_EPOCHS:-10}"
@@ -73,5 +74,6 @@ torchrun --nproc_per_node="${#DEVICES[@]}" --master_port="${MASTER_PORT:-29511}"
   --categories "$CATEGORIES" \
   --batch_size "$BATCH_SIZE" \
   --epochs "$EPOCHS" \
+  --warmup_epochs "$WARMUP_EPOCHS" \
   --save_epochs "$SAVE_EPOCHS" \
-  --output_dir "${OUTPUT_DIR:-$HERE/exp/voco_dental_no_odontify}" "$@"
+  --output_dir "${OUTPUT_DIR:-$HERE/exp/voco_dental_own_aidc_metadent}" "$@"
